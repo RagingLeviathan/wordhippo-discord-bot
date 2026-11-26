@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const { EmbedBuilder } = require('discord.js');
 const { handleNote, noteMessage, notesApiUrl, privateNoteReplies } = require('../src/notes');
 const commands = require('../src/commands');
 
@@ -42,7 +43,7 @@ test('note commands use the local API and respect privacy and deletion confirmat
     }
     if (req.url.endsWith('/99')) { res.statusCode = 404; res.end('{}'); return; }
     if (req.method === 'POST' && JSON.parse(body).title === 'Long') {
-      res.end(JSON.stringify({ id: 43, title: 'Long', content: 'x'.repeat(2500), sourceFull: 'Reference' })); return;
+      res.end(JSON.stringify({ id: 43, title: 'Long', content: 'x'.repeat(5000), sourceFull: 'Reference' })); return;
     }
     res.end(JSON.stringify({ id: 42, title: 'Example', content: 'Body', sourceShort: 'Source', sourceFull: 'Full source', createdAt: '2026-11-26T12:00:00.000Z' }));
   });
@@ -54,17 +55,19 @@ test('note commands use the local API and respect privacy and deletion confirmat
   await handleNote(command, false, base);
   assert.deepEqual(command.deferred, { ephemeral: false });
   assert.deepEqual(requests.at(-1).body, { title: 'Example', content: 'Body', sourceShort: 'Source' });
-  assert.match(command.response.content, /Created note #42/);
-  assert.match(command.response.content, /Title: Example\n\nBody/);
-  assert.match(command.response.content, /Source \(short\): Source/);
-  assert.match(command.response.content, /Source: Full source/);
-  assert.match(command.response.content, /Created: 2026-11-26T12:00:00.000Z/);
+  const created = command.response.embeds[0];
+  assert.equal(created.author.name, 'Created note #42.');
+  assert.equal(created.title, 'Example');
+  assert.equal(created.description, 'Body');
+  assert.deepEqual(created.fields, [{ name: 'Short source', value: 'Source' }, { name: 'Source', value: 'Full source' }]);
+  assert.equal(created.timestamp, '2026-11-26T12:00:00.000Z');
+  assert.doesNotThrow(() => new EmbedBuilder(created).toJSON());
   assert.deepEqual(command.response.allowedMentions, { parse: [] });
-  command = interaction('create', { title: 'Long', content: 'x'.repeat(2500), source_full: 'Reference' });
+  command = interaction('create', { title: 'Long', content: 'x'.repeat(4000), source_full: 'Reference' });
   await handleNote(command, true, base);
   assert.equal(command.deferred.ephemeral, true);
   assert.match(command.response.content, /Created note #43/);
-  assert.match(command.response.files[0].attachment.toString(), /x{2500}[\s\S]*Source: Reference/);
+  assert.match(command.response.files[0].attachment.toString(), /x{5000}[\s\S]*Source: Reference/);
   command = interaction('find', { query: 'hello world' });
   await handleNote(command, true, base);
   assert.equal(command.deferred.ephemeral, true);
@@ -72,14 +75,16 @@ test('note commands use the local API and respect privacy and deletion confirmat
   assert.match(command.response.content, /#42: Example/);
   command = interaction('view', { id: 42 });
   await handleNote(command, true, base);
-  assert.match(command.response.content, /Source \(short\): Source/);
+  assert.equal(command.response.embeds[0].author.name, 'Note #42');
+  assert.equal(command.response.embeds[0].fields[0].value, 'Source');
   command = interaction('update', { id: 42, content: 'Updated' });
   await handleNote(command, true, base);
   assert.deepEqual(requests.at(-1).body, { content: 'Updated' });
   assert.equal(requests.at(-1).method, 'PUT');
-  assert.match(command.response.content, /Updated note #42/);
-  assert.match(command.response.content, /Title: Example\n\nBody/);
-  assert.match(command.response.content, /Source: Full source/);
+  assert.equal(command.response.embeds[0].author.name, 'Updated note #42.');
+  assert.equal(command.response.embeds[0].title, 'Example');
+  assert.equal(command.response.embeds[0].description, 'Body');
+  assert.equal(command.response.embeds[0].fields[1].value, 'Full source');
   command = interaction('update', { id: 42 });
   const before = requests.length;
   await handleNote(command, true, base);
@@ -97,9 +102,29 @@ test('note commands use the local API and respect privacy and deletion confirmat
   assert.equal(command.response.content, 'Note not found.');
 });
 
-test('long notes are returned in full as an attachment', () => {
-  const message = noteMessage({ id: 7, title: 'Long', content: 'x'.repeat(2500), sourceFull: 'Reference' }, 'Created');
-  assert.match(message.content, /Created note #7/);
-  assert.match(message.files[0].attachment.toString(), /x{2500}/);
-  assert.match(message.files[0].attachment.toString(), /Source: Reference/);
+test('formats literal note content and handles missing or invalid timestamps', () => {
+  const message = noteMessage({ id: 7, title: 'A *title*', content: 'Line 1\n**Line 2**', sourceFull: 'A _source_', createdAt: 'not a date' });
+  const embed = message.embeds[0];
+  assert.equal(embed.title, 'A \\*title\\*');
+  assert.equal(embed.description, 'Line 1\n\\*\\*Line 2\\*\\*');
+  assert.deepEqual(embed.fields, [{ name: 'Source', value: 'A \\_source\\_' }, { name: 'Created', value: 'not a date' }]);
+  assert.equal(embed.timestamp, undefined);
+  assert.doesNotThrow(() => new EmbedBuilder(embed).toJSON());
+  assert.equal(noteMessage({ id: 8, title: 'Title', content: 'Body' }).embeds[0].timestamp, undefined);
+});
+
+test('returns complete details as an attachment when embed limits are exceeded', () => {
+  for (const note of [
+    { id: 7, title: 'Long', content: 'x'.repeat(4097), sourceFull: 'Reference' },
+    { id: 8, title: 'Long source', content: 'Body', sourceFull: 's'.repeat(1025) },
+    { id: 9, title: 'Escaped', content: '*a'.repeat(1400) },
+    { id: 10, title: 'Aggregate', content: 'x'.repeat(4096), sourceShort: 's'.repeat(1024), sourceFull: 'f'.repeat(1024) }
+  ]) {
+    const message = noteMessage(note, 'Created');
+    assert.match(message.content, /Full details are attached/);
+    const attachment = message.files[0].attachment.toString();
+    assert.ok(attachment.includes(note.title));
+    assert.ok(attachment.includes(note.content));
+    if (note.sourceFull) assert.ok(attachment.includes(note.sourceFull));
+  }
 });

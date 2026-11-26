@@ -42,4 +42,4 @@ Start the notes app backend and its MySQL database before using `/note`. The bot
 
 Note replies are visible in the channel by default. Set `NOTES_REPLIES_PRIVATE=true` to make them ephemeral (visible only to the requesting user); `false` restores public replies. This does not affect `/word`. Discord still receives command inputs and replies, including private replies. Set `DISCORD_OWNER_ID` to restrict both commands to that user; otherwise anyone permitted to use the commands can access and modify notes.
 
-Successful create and update replies include the saved note's title, content, source fields, and creation time, as does viewing a note. If the details exceed Discord's message limit, they are included in a text attachment instead.
+Successful create and update replies, and note views, show the title, content, source fields, and creation time in a formatted Discord embed. If the details exceed Discord's embed limits, the complete note is included in a text attachment instead.

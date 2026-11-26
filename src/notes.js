@@ -1,3 +1,5 @@
+const { escapeMarkdown } = require('discord.js');
+
 function privateNoteReplies(value) {
   if (!value || value.toLowerCase() === 'false') return false;
   if (value.toLowerCase() === 'true') return true;
@@ -31,7 +33,31 @@ function noteMessage(note, action) {
     (note.sourceShort ? `\n\nSource (short): ${note.sourceShort}` : '') +
     (note.sourceFull ? `\nSource: ${note.sourceFull}` : '') +
     (note.createdAt ? `\n\nCreated: ${note.createdAt}` : '');
-  if (text.length <= 2000) return { content: text };
+  const embed = {
+    color: 0x8b5cf6,
+    author: { name: heading },
+    title: escapeMarkdown(String(note.title)),
+    description: escapeMarkdown(String(note.content)),
+    fields: []
+  };
+  if (note.sourceShort) embed.fields.push({ name: 'Short source', value: escapeMarkdown(String(note.sourceShort)) });
+  if (note.sourceFull) embed.fields.push({ name: 'Source', value: escapeMarkdown(String(note.sourceFull)) });
+  if (note.createdAt) {
+    const date = new Date(note.createdAt);
+    if (Number.isFinite(date.getTime())) {
+      embed.timestamp = date.toISOString();
+      embed.footer = { text: 'Created' };
+    } else {
+      embed.fields.push({ name: 'Created', value: escapeMarkdown(String(note.createdAt)) });
+    }
+  }
+  const total = heading.length + embed.title.length + embed.description.length +
+    embed.fields.reduce((sum, field) => sum + field.name.length + field.value.length, 0) +
+    (embed.footer ? embed.footer.text.length : 0);
+  if (heading.length <= 256 && embed.title.length <= 256 && embed.description.length <= 4096 &&
+      embed.fields.every(field => field.value.length <= 1024) && total <= 6000) {
+    return { embeds: [embed] };
+  }
   return { content: `${heading} Full details are attached.`, files: [{ attachment: Buffer.from(text, 'utf8'), name: `note-${note.id}.txt` }] };
 }
 
