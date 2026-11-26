@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { EmbedBuilder } = require('discord.js');
+const { EmbedBuilder, MessageFlags } = require('discord.js');
 const { handleNote, noteMessage, notesApiUrl, privateNoteReplies } = require('../src/notes');
 const commands = require('../src/commands');
 
@@ -53,7 +53,7 @@ test('note commands use the local API and respect privacy and deletion confirmat
 
   let command = interaction('create', { title: 'Example', content: 'Body', source_short: 'Source' });
   await handleNote(command, false, base);
-  assert.deepEqual(command.deferred, { ephemeral: false });
+  assert.deepEqual(command.deferred, {});
   assert.deepEqual(requests.at(-1).body, { title: 'Example', content: 'Body', sourceShort: 'Source' });
   const created = command.response.embeds[0];
   assert.equal(created.author.name, 'Created note #42.');
@@ -65,12 +65,12 @@ test('note commands use the local API and respect privacy and deletion confirmat
   assert.deepEqual(command.response.allowedMentions, { parse: [] });
   command = interaction('create', { title: 'Long', content: 'x'.repeat(4000), source_full: 'Reference' });
   await handleNote(command, true, base);
-  assert.equal(command.deferred.ephemeral, true);
+  assert.equal(command.deferred.flags, MessageFlags.Ephemeral);
   assert.match(command.response.content, /Created note #43/);
   assert.match(command.response.files[0].attachment.toString(), /x{5000}[\s\S]*Source: Reference/);
   command = interaction('find', { query: 'hello world' });
   await handleNote(command, true, base);
-  assert.equal(command.deferred.ephemeral, true);
+  assert.equal(command.deferred.flags, MessageFlags.Ephemeral);
   assert.match(requests.at(-1).url, /q=hello\+world/);
   assert.match(command.response.content, /#42: Example/);
   command = interaction('view', { id: 42 });

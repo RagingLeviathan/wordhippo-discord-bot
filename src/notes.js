@@ -61,8 +61,10 @@ function noteMessage(note, action) {
   return { content: `${heading} Full details are attached.`, files: [{ attachment: Buffer.from(text, 'utf8'), name: `note-${note.id}.txt` }] };
 }
 
+const { MessageFlags } = require('discord.js');
+
 async function handleNote(interaction, ephemeral, baseUrl = process.env.NOTES_API_URL) {
-  await interaction.deferReply({ ephemeral });
+  await interaction.deferReply(ephemeral ? { flags: MessageFlags.Ephemeral } : {});
   try {
     const base = notesApiUrl(baseUrl);
     const options = interaction.options;

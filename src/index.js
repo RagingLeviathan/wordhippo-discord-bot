@@ -1,7 +1,7 @@
 require('dotenv').config();
 const path = require('node:path');
 const express = require('express');
-const { Client, GatewayIntentBits } = require('discord.js');
+const { Client, Events, GatewayIntentBits, MessageFlags } = require('discord.js');
 const { lookup } = require('./lookup');
 const { handleNote, privateNoteReplies } = require('./notes');
 
@@ -24,11 +24,11 @@ app.listen(port, '127.0.0.1', () => console.log(`Dashboard: http://localhost:${p
 
 if (process.env.DISCORD_TOKEN) {
   const client = new Client({ intents: [GatewayIntentBits.Guilds] });
-  client.once('ready', () => console.log(`Discord connected as ${client.user.tag}`));
+  client.once(Events.ClientReady, () => console.log(`Discord connected as ${client.user.tag}`));
   client.on('interactionCreate', async interaction => {
     if (!interaction.isChatInputCommand() || !['word', 'note'].includes(interaction.commandName)) return;
     if (process.env.DISCORD_OWNER_ID && interaction.user.id !== process.env.DISCORD_OWNER_ID) {
-      await interaction.reply({ content: 'This bot is restricted to its owner.', ephemeral: true }); return;
+      await interaction.reply({ content: 'This bot is restricted to its owner.', flags: MessageFlags.Ephemeral }); return;
     }
     if (interaction.commandName === 'note') {
       await handleNote(interaction, noteRepliesPrivate);
