@@ -113,6 +113,13 @@ test('formats literal note content and handles missing or invalid timestamps', (
   assert.equal(noteMessage({ id: 8, title: 'Title', content: 'Body' }).embeds[0].timestamp, undefined);
 });
 
+test('displays source tag origins returned with a note', () => {
+  const note = { id: 7, title: 'Title', content: 'Body', takenFromCopybook: true, takenFromBook: true };
+  assert.deepEqual(noteMessage(note).embeds[0].fields, [{ name: 'Taken from', value: 'Taken from copybook\nTaken from book directly' }]);
+  const attachment = noteMessage({ ...note, content: 'x'.repeat(4097) }).files[0].attachment.toString();
+  assert.match(attachment, /Taken from copybook, Taken from book directly/);
+});
+
 test('returns complete details as an attachment when embed limits are exceeded', () => {
   for (const note of [
     { id: 7, title: 'Long', content: 'x'.repeat(4097), sourceFull: 'Reference' },
@@ -127,4 +134,23 @@ test('returns complete details as an attachment when embed limits are exceeded',
     assert.ok(attachment.includes(note.content));
     if (note.sourceFull) assert.ok(attachment.includes(note.sourceFull));
   }
+});
+
+test('logs a server error reference without exposing backend error details', async t => {
+  const reference = '91e272dd-15ea-4921-b909-d4c2b9bc6876';
+  const server = http.createServer((_req, res) => {
+    res.writeHead(500, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ errorId: reference, error: 'private database details' }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const originalError = console.error;
+  const logs = [];
+  console.error = (...args) => logs.push(args.map(String).join(' '));
+  t.after(() => { console.error = originalError; server.close(); });
+  const command = interaction('create', { title: 'Test', content: 'Test' });
+  await handleNote(command, true, `http://127.0.0.1:${server.address().port}/api/notes`);
+  assert.match(logs.join('\n'), new RegExp(reference));
+  assert.match(logs.join('\n'), /HTTP 500/);
+  assert.doesNotMatch(logs.join('\n'), /private database details/);
+  assert.match(command.response.content, /failed/i);
 });

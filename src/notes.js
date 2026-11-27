@@ -23,15 +23,31 @@ async function requestNotes(base, path = '', options = {}) {
     signal: AbortSignal.timeout(10000)
   });
   if (response.status === 404) throw new Error('Note not found.');
-  if (!response.ok) throw new Error(`Notes API returned HTTP ${response.status}.`);
+  if (!response.ok) {
+    let reference = '';
+    if (response.status >= 500 && response.headers.get('content-type')?.includes('application/json')) {
+      try {
+        const body = await response.json();
+        if (typeof body.errorId === 'string' && /^[a-f0-9-]{36}$/i.test(body.errorId)) reference = ` Reference: ${body.errorId}.`;
+      } catch (error) {
+        console.warn('Notes API returned an unreadable error response.');
+      }
+    }
+    throw new Error(`Notes API returned HTTP ${response.status}.${reference}`);
+  }
   return response.status === 204 ? null : response.json();
 }
 
 function noteMessage(note, action) {
   const heading = action ? `${action} note #${note.id}.` : `Note #${note.id}`;
+  const origins = [
+    note.takenFromCopybook && 'Taken from copybook',
+    note.takenFromBook && 'Taken from book directly'
+  ].filter(Boolean);
   const text = `${heading}\nTitle: ${note.title}\n\n${note.content}` +
     (note.sourceShort ? `\n\nSource (short): ${note.sourceShort}` : '') +
     (note.sourceFull ? `\nSource: ${note.sourceFull}` : '') +
+    (origins.length ? `\nTaken from: ${origins.join(', ')}` : '') +
     (note.createdAt ? `\n\nCreated: ${note.createdAt}` : '');
   const embed = {
     color: 0x8b5cf6,
@@ -42,6 +58,7 @@ function noteMessage(note, action) {
   };
   if (note.sourceShort) embed.fields.push({ name: 'Short source', value: escapeMarkdown(String(note.sourceShort)) });
   if (note.sourceFull) embed.fields.push({ name: 'Source', value: escapeMarkdown(String(note.sourceFull)) });
+  if (origins.length) embed.fields.push({ name: 'Taken from', value: origins.join('\n') });
   if (note.createdAt) {
     const date = new Date(note.createdAt);
     if (Number.isFinite(date.getTime())) {
@@ -65,10 +82,11 @@ const { MessageFlags } = require('discord.js');
 
 async function handleNote(interaction, ephemeral, baseUrl = process.env.NOTES_API_URL) {
   await interaction.deferReply(ephemeral ? { flags: MessageFlags.Ephemeral } : {});
+  let action = 'unknown';
   try {
     const base = notesApiUrl(baseUrl);
     const options = interaction.options;
-    const action = options.getSubcommand();
+    action = options.getSubcommand();
     const id = action === 'view' || action === 'update' || action === 'delete' ? options.getInteger('id', true) : null;
     let reply;
     if (action === 'find') {
@@ -107,7 +125,7 @@ async function handleNote(interaction, ephemeral, baseUrl = process.env.NOTES_AP
     }
     await interaction.editReply({ ...reply, allowedMentions: { parse: [] } });
   } catch (error) {
-    console.error('Discord note command:', error);
+    console.error(`Discord note command (${action}):`, error);
     const message = error.message === 'Note not found.' ? error.message : 'Note command failed. Check the bot logs and notes API.';
     await interaction.editReply({ content: message, allowedMentions: { parse: [] } });
   }

@@ -34,6 +34,8 @@ The bot returns the first sense's definition or related words, or up to 100 exam
 
 Start the notes app backend and its MySQL database before using `/note`. The bot calls `http://127.0.0.1:5000/api/notes` by default; set `NOTES_API_URL` if the backend uses another local port or path. Only HTTP loopback URLs are accepted. The dashboard remains bound to localhost.
 
+If the notes API returns a server error, the bot's console logs the HTTP status and any reference ID supplied by the backend. Find the same ID in the notes backend console for diagnostic codes. These logs are not saved to a file.
+
 - `/note create` requires a title and content and accepts optional source fields.
 - `/note find` lists up to five recent or matching notes with their IDs. Provide a query to narrow the results.
 - `/note view` displays a note by ID.
@@ -43,3 +45,5 @@ Start the notes app backend and its MySQL database before using `/note`. The bot
 Note replies are visible in the channel by default. Set `NOTES_REPLIES_PRIVATE=true` to make them ephemeral (visible only to the requesting user); `false` restores public replies. This does not affect `/word`. Discord still receives command inputs and replies, including private replies. Set `DISCORD_OWNER_ID` to restrict both commands to that user; otherwise anyone permitted to use the commands can access and modify notes.
 
 Successful create and update replies, and note views, show the title, content, source fields, and creation time in a formatted Discord embed. If the details exceed Discord's embed limits, the complete note is included in a text attachment instead.
+
+When a matching shared source tag has origin options, note replies also show whether it was taken from a copybook or directly from a book. Set these options on the notes dashboard's Source Tags page; Discord commands do not need additional fields.
